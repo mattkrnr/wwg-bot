@@ -86,7 +86,13 @@ export async function workoutsCommand(db: SupabaseClient, guild: string, userId:
   }
 
   // status
-  const { from, workouts } = await thisWeek(goal as Goal);
+  let week;
+  try {
+    week = await thisWeek(goal as Goal);
+  } catch (err) {
+    return { content: `⚠️ ${err instanceof Error ? err.message : "Couldn't reach Garmin."}` };
+  }
+  const { from, workouts } = week;
   const list = workouts.map((a: Any) => `• ${String(a.startTimeLocal).slice(0, 10)} ${typeKeyOf(a).replace(/_/g, " ")}` +
     (a.activityName ? ` (${a.activityName})` : "")).join("\n");
   const status = workouts.length >= goal.target ? "✅ Goal met." : `${goal.target - workouts.length} to go.`;
