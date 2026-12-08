@@ -52,4 +52,15 @@ export const COMMANDS = [
   { name: "addquote", description: "Save a quote to the quote book",
     options: [{ type: 3, name: "text", description: 'The quote, with who said it, e.g. "hello -Alex"', required: true, max_length: 1000 }] },
   { name: "quote", description: "Post a random quote from the quote book" },
+  { name: "workouts", description: "Weekly workout check from your Garmin, with a callout if you miss it", options: [
+    { type: 1, name: "setup", description: "Track your Garmin workouts (you need the bot's Garmin key set up)", options: [
+      { type: 7, name: "channel", description: "Where the callout posts", required: true, channel_types: [0, 5] },
+      { type: 4, name: "target", description: "Workouts per week (default 2)", min_value: 1, max_value: 14 },
+      { type: 4, name: "day", description: "Check day (default Thursday)", choices: DAY_CHOICES },
+      { type: 4, name: "hour", description: "Check hour, 0-23 (default 20 = 8 PM)", min_value: 0, max_value: 23 },
+      { type: 4, name: "minute", description: "Check minute (default 30)", min_value: 0, max_value: 59 },
+    ] },
+    { type: 1, name: "status", description: "Your workouts so far this week" },
+    { type: 1, name: "off", description: "Stop the weekly check" },
+  ] },
 ];

@@ -10,6 +10,7 @@ A Discord bot for the group: scoreboards with **weekly auto reset per board** an
 - `/stats`: one person's points on every board plus weekly wins
 - `/rename` for boards
 - **Quote book**: `/addquote text:"hello -Alex"` saves a quote, `/quote` posts a random one. Quotes show on the website; delete them on the admin page.
+- **Workout check**: counts one person's Garmin workouts each week (weeks start Saturday; walks don't count) and posts "@you failed to complete his workouts" if they're under their target at the check time (default 2 workouts, Thursday 8:30 PM Eastern). `/workouts setup`, `/workouts status`, `/workouts off`.
 
 ## How it works
 
@@ -40,7 +41,7 @@ Discord sends commands to a web endpoint, so the bot doesn't need a server that'
 ### 3. Scheduler and commands
 Fill in the project ref in `supabase/migrations/002_cron.sql` and run it. It turns on the hourly scheduler and
 generates the cron secret inside Vault. Then run the commented-out `net.http_get` at the bottom of that file to
-register the slash commands (`select * from net._http_response` should say "Registered 14 commands ✅").
+register the slash commands (`select * from net._http_response` should say "Registered 15 commands ✅").
 
 ### 4. Connect Discord to the function
 1. In the Developer Portal → **General Information**, set **Interactions Endpoint URL** to
@@ -57,6 +58,14 @@ register the slash commands (`select * from net._http_response` should say "Regi
 ```
 To bring over the current Scoreboarder numbers, use `/points set` for each person.
 
+### 6. Workout check (optional)
+1. Run `supabase/migrations/005_workouts.sql`. It adds the goal table and a scheduler run every 15 minutes.
+2. Under **Edge Functions → Secrets**, add `GARMIN_PERSONAL_API_KEY` (connect.garmin.com → Settings → Personal API; the same key Splits uses).
+3. Re-register commands (step 3), then in Discord: `/workouts setup channel:#general`. Check it with `/workouts status`.
+
+Everything except these types counts as a workout: walking, casual/speed walking, breathwork, meditation, other
+(`NOT_WORKOUTS` in `schedule.ts`). Record lifting on the watch as a strength activity so it counts.
+
 ## Permissions
 `/remove_scoreboard`, `/reset_scoreboard`, `/rename` and `/autoreset` are limited to people with **Manage Server** by default.
 Server admins can change that in *Server Settings → Integrations → (bot)*. Everyone can use the points and member commands.
@@ -64,7 +73,7 @@ Server admins can change that in *Server Settings → Integrations → (bot)*. E
 ## Notes
 - The scheduler runs every hour at :05. A board resets during its scheduled hour, in that board's time zone (DST included). If that run is missed, a later hour the same day catches up.
 - Manual `/reset_scoreboard` saves history too. It only gives out the award point if you pass `award:true`.
-- Tests: `node --experimental-strip-types tests/schedule.test.ts`
+- Tests: `node --experimental-strip-types tests/schedule.test.ts` and `tests/workouts.test.ts`
 
 ## Website (view only)
 `index.html` is a single static page for GitHub Pages: tabs for each board, live standings, a countdown to the next reset,

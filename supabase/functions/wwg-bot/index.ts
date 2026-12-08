@@ -2,6 +2,7 @@
 // Routes:
 //   POST /wwg-bot            Discord interactions (slash commands, autocomplete)
 //   POST /wwg-bot/cron       hourly call from pg_cron (needs x-cron-secret header)
+//   POST /wwg-bot/workout-check  pg_cron every 15 min, weekly workout check (same secret)
 //   GET  /wwg-bot/register?secret=...  (re)register slash commands with Discord
 //   POST /wwg-bot/admin      hidden admin page API (needs x-admin-password, see admin.ts)
 // The cron secret lives in Supabase Vault (sb_cron_secret) and is checked with sb_check_cron_secret().
@@ -13,6 +14,7 @@ import {
 } from "./discord.ts";
 import { DAYS, formatHour, isDue, isValidTimeZone } from "./schedule.ts";
 import { handleAdmin } from "./admin.ts";
+import { runWorkoutChecks, workoutsCommand } from "./workouts.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
@@ -62,6 +64,10 @@ Deno.serve(async (req) => {
         });
       }
       return Response.json(out);
+    }
+    if (url.pathname.endsWith("/workout-check")) {
+      if (!(await cronSecretOk(req.headers.get("x-cron-secret")))) return new Response("forbidden", { status: 403 });
+      return Response.json(await runWorkoutChecks(db));
     }
     if (url.pathname.endsWith("/cron")) {
       if (!(await cronSecretOk(req.headers.get("x-cron-secret")))) return new Response("forbidden", { status: 403 });
@@ -167,8 +173,9 @@ async function handleCommand(interaction: Any): Promise<Response> {
 
   // Role targets may need to page through the member list, which can exceed Discord's
   // 3-second limit, so those reply "thinking…" first and finish in the background.
+  // Garmin can take a few seconds too, so /workouts also replies "thinking…" first.
   const targetsRole = opts.target && interaction.data.resolved?.roles?.[opts.target];
-  if (targetsRole) {
+  if (targetsRole || name === "workouts") {
     EdgeRuntime.waitUntil((async () => {
       let payload: Any;
       try {
@@ -287,6 +294,9 @@ async function runCommand(interaction: Any, name: string, sub: string | undefine
       }
       return reply({ content: `${sub === "remove" ? "📉" : "📈"} ${verb} on **${board.name}**${now}.` });
     }
+
+    case "workouts":
+      return reply(await workoutsCommand(db, guild, interaction.member?.user?.id, sub!, opts));
 
     case "autoreset":
       return autoresetCommand(guild, sub!, opts);
@@ -449,6 +459,8 @@ const HELP = [
   "**Resets**: `/reset_scoreboard` · `/autoreset set|off|show` · `/history`",
   "**Stats**: `/stats [user]`: points on every board plus weekly wins",
   "**Quotes**: `/addquote text:\"hello -Alex\"` saves one · `/quote` posts a random one",
+  "**Workouts**: `/workouts setup` · `/workouts status` · `/workouts off`: counts your Garmin workouts and " +
+    "calls you out if you miss your weekly target",
   "",
   "Auto reset only touches the board you set it on. If you give it an award board, the weekly leader " +
     "(ties included) gets +1 there before scores go back to 0.",
