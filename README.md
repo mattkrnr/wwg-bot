@@ -63,6 +63,8 @@ To bring over the current Scoreboarder numbers, use `/points set` for each perso
 2. Under **Edge Functions → Secrets**, add `GARMIN_PERSONAL_API_KEY` (connect.garmin.com → Settings → Personal API; the same key Splits uses).
 3. Re-register commands (step 3), then in Discord: `/workouts setup channel:#general`. Check it with `/workouts status`.
 
+If Garmin is down or blocked at check time, that week is skipped with no post.
+
 Everything except these types counts as a workout: walking, casual/speed walking, breathwork, meditation, other
 (`NOT_WORKOUTS` in `schedule.ts`). Record lifting on the watch as a strength activity so it counts.
 

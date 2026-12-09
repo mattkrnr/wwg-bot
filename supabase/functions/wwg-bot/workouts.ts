@@ -3,7 +3,7 @@
 // Weeks start on Saturday by default, so weekend workouts count toward the next Thursday.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { sendMessage } from "./discord.ts";
-import { garminActivities } from "./garmin.ts";
+import { garminActivities, GarminError } from "./garmin.ts";
 import {
   addDays, countedPhotoDates, DAYS, formatTime, localClock, typeKeyOf, weekStart, workoutCheckDue, workoutsSince,
 } from "./schedule.ts";
@@ -48,6 +48,7 @@ export async function runWorkoutChecks(db: SupabaseClient) {
   const results: Any[] = [];
   for (const goal of data as Goal[]) {
     if (!workoutCheckDue(now, goal)) continue;
+    const week = weekStart(now, goal.tz, goal.week_start_day);
     try {
       const { from, count } = await thisWeek(db, goal, now);
       const failed = count < goal.target;
@@ -60,7 +61,14 @@ export async function runWorkoutChecks(db: SupabaseClient) {
       await db.from("sb_workout_goals").update({ last_checked_week: from }).eq("user_id", goal.user_id).throwOnError();
       results.push({ user: goal.user_id, count, target: goal.target, posted: failed });
     } catch (err) {
-      // Not marked as checked, so the next run tries again.
+      if (err instanceof GarminError) {
+        // Garmin is down or blocked: skip this week quietly instead of calling anyone out on missing data.
+        console.error("workout check skipped, Garmin unavailable", err);
+        await db.from("sb_workout_goals").update({ last_checked_week: week }).eq("user_id", goal.user_id);
+        results.push({ user: goal.user_id, skipped: true, reason: err.message });
+        continue;
+      }
+      // Anything else (e.g. Discord hiccup): not marked as checked, so the next run tries again.
       console.error("workout check failed", err);
       results.push({ user: goal.user_id, ok: false, error: String(err) });
     }
