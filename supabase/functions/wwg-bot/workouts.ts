@@ -4,7 +4,9 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { sendMessage } from "./discord.ts";
 import { garminActivities } from "./garmin.ts";
-import { addDays, DAYS, formatTime, localClock, typeKeyOf, weekStart, workoutCheckDue, workoutsSince } from "./schedule.ts";
+import {
+  addDays, countedPhotoDates, DAYS, formatTime, localClock, typeKeyOf, weekStart, workoutCheckDue, workoutsSince,
+} from "./schedule.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -12,15 +14,27 @@ type Any = any;
 export type Goal = {
   guild_id: string; user_id: string; channel_id: string; target: number; enabled: boolean;
   check_weekday: number; check_hour: number; check_minute: number; tz: string; week_start_day: number;
-  last_checked_week: string | null;
+  last_checked_week: string | null; splits_user_id: string | null;
 };
 
-/** This week's workouts for the goal, straight from Garmin. */
-export async function thisWeek(goal: Goal, now = new Date()) {
+/**
+ * This week's workouts: Garmin, plus Fitbod screenshots logged in Splits (splits_photo_workouts)
+ * on days Garmin has no strength workout.
+ */
+export async function thisWeek(db: SupabaseClient, goal: Goal, now = new Date()) {
   const from = weekStart(now, goal.tz, goal.week_start_day);
+  const today = localClock(now, goal.tz).date;
   // One extra day on each side covers time zone edges; workoutsSince filters by local start date.
-  const acts = await garminActivities(addDays(from, -1), addDays(localClock(now, goal.tz).date, 1));
-  return { from, workouts: workoutsSince(acts, from) };
+  const acts = await garminActivities(addDays(from, -1), addDays(today, 1));
+  const garmin = workoutsSince(acts, from);
+  let photos: string[] = [];
+  if (goal.splits_user_id) {
+    const { data, error } = await db.from("splits_photo_workouts").select("workout_date")
+      .eq("user_id", goal.splits_user_id).gte("workout_date", from).lte("workout_date", today);
+    if (error) throw error;
+    photos = countedPhotoDates(garmin, (data ?? []).map((r: Any) => String(r.workout_date)));
+  }
+  return { from, garmin, photos, count: garmin.length + photos.length };
 }
 
 export const calloutText = (userId: string, count: number, target: number) =>
@@ -35,16 +49,16 @@ export async function runWorkoutChecks(db: SupabaseClient) {
   for (const goal of data as Goal[]) {
     if (!workoutCheckDue(now, goal)) continue;
     try {
-      const { from, workouts } = await thisWeek(goal, now);
-      const failed = workouts.length < goal.target;
+      const { from, count } = await thisWeek(db, goal, now);
+      const failed = count < goal.target;
       if (failed) {
         await sendMessage(goal.channel_id, {
-          content: calloutText(goal.user_id, workouts.length, goal.target),
+          content: calloutText(goal.user_id, count, goal.target),
           allowed_mentions: { users: [goal.user_id] },
         });
       }
       await db.from("sb_workout_goals").update({ last_checked_week: from }).eq("user_id", goal.user_id).throwOnError();
-      results.push({ user: goal.user_id, count: workouts.length, target: goal.target, posted: failed });
+      results.push({ user: goal.user_id, count, target: goal.target, posted: failed });
     } catch (err) {
       // Not marked as checked, so the next run tries again.
       console.error("workout check failed", err);
@@ -68,8 +82,11 @@ export async function workoutsCommand(db: SupabaseClient, guild: string, userId:
     if (other?.length) {
       return { content: `⚠️ The bot's Garmin account belongs to <@${other[0].user_id}>, so only they can be tracked.` };
     }
+    // Splits is single-user: link its one account so screenshot workouts logged there count too.
+    const { data: splitsUsers } = await db.from("splits_activities").select("user_id").limit(1);
     const row = {
       guild_id: guild, user_id: userId, channel_id: String(opts.channel), enabled: true,
+      splits_user_id: splitsUsers?.[0]?.user_id ?? null,
       target: opts.target ?? 2, check_weekday: opts.day ?? 4, check_hour: opts.hour ?? 20, check_minute: opts.minute ?? 30,
     };
     await db.from("sb_workout_goals").upsert(row, { onConflict: "user_id" }).throwOnError();
@@ -88,16 +105,19 @@ export async function workoutsCommand(db: SupabaseClient, guild: string, userId:
   // status
   let week;
   try {
-    week = await thisWeek(goal as Goal);
+    week = await thisWeek(db, goal as Goal);
   } catch (err) {
     return { content: `⚠️ ${err instanceof Error ? err.message : "Couldn't reach Garmin."}` };
   }
-  const { from, workouts } = week;
-  const list = workouts.map((a: Any) => `• ${String(a.startTimeLocal).slice(0, 10)} ${typeKeyOf(a).replace(/_/g, " ")}` +
-    (a.activityName ? ` (${a.activityName})` : "")).join("\n");
-  const status = workouts.length >= goal.target ? "✅ Goal met." : `${goal.target - workouts.length} to go.`;
+  const { from, garmin, photos, count } = week;
+  const list = [
+    ...garmin.map((a: Any) => `• ${String(a.startTimeLocal).slice(0, 10)} ${typeKeyOf(a).replace(/_/g, " ")}` +
+      (a.activityName ? ` (${a.activityName})` : "")),
+    ...photos.map((d) => `• ${d} logged from a screenshot in Splits`),
+  ].join("\n");
+  const status = count >= goal.target ? "✅ Goal met." : `${goal.target - count} to go.`;
   return {
-    content: `🏋️ <@${userId}>: **${workouts.length} of ${goal.target}** workouts since ${from}. ${status}\n` +
+    content: `🏋️ <@${userId}>: **${count} of ${goal.target}** workouts since ${from}. ${status}\n` +
       (list ? `${list}\n` : "") + `-# ${describe(goal as Goal)}${goal.enabled ? "" : " (turned off)"}`,
   };
 }

@@ -101,3 +101,16 @@ export function workoutCheckDue(
 export function formatTime(h: number, m: number): string {
   return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 }
+
+/** Garmin types that mean a lifting session (a screenshot logged in Splits that day is the same session). */
+export const STRENGTH_TYPES = new Set(["strength_training"]);
+
+/**
+ * Screenshot workouts logged in Splits that still count: one is skipped when Garmin already has a
+ * strength workout on that date (the lift made it to the watch after all). A run that day doesn't cancel it.
+ */
+export function countedPhotoDates(garminWorkouts: GarminActivity[], photoDates: string[]): string[] {
+  const liftDays = new Set(garminWorkouts.filter((a) => STRENGTH_TYPES.has(typeKeyOf(a)))
+    .map((a) => String(a.startTimeLocal ?? "").slice(0, 10)));
+  return photoDates.filter((d) => !liftDays.has(d));
+}

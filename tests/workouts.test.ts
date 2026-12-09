@@ -29,3 +29,8 @@ const acts = [
 assert.equal(workoutsSince(acts, "2026-12-05").length, 2);
 assert.equal(formatTime(20, 30), "8:30 PM");
 console.log("workout tests passed");
+
+import { countedPhotoDates } from "../supabase/functions/wwg-bot/schedule.ts";
+const garmin = workoutsSince(acts, "2026-12-05"); // Sun run, Tue strength
+assert.deepEqual(countedPhotoDates(garmin, ["2026-12-06", "2026-12-08", "2026-12-09"]), ["2026-12-06", "2026-12-09"]);
+console.log("photo workout tests passed");

@@ -66,6 +66,8 @@ To bring over the current Scoreboarder numbers, use `/points set` for each perso
 Everything except these types counts as a workout: walking, casual/speed walking, breathwork, meditation, other
 (`NOT_WORKOUTS` in `schedule.ts`). Record lifting on the watch as a strength activity so it counts.
 
+Forgot to record a lift on the watch? Log the Fitbod summary screenshot in Splits (Strength tab). Splits reads the date on the phone and saves only the date, and the bot counts it unless Garmin already has a strength workout that day. Needs `006_workout_photos.sql` and the Splits table from the Splits repo, in the same Supabase project.
+
 ## Permissions
 `/remove_scoreboard`, `/reset_scoreboard`, `/rename` and `/autoreset` are limited to people with **Manage Server** by default.
 Server admins can change that in *Server Settings → Integrations → (bot)*. Everyone can use the points and member commands.
